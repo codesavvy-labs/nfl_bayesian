@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Compiled Stan executables
+/nfl
+/poisson
+/nbinom
+*.hpp
+*.o
+
+# Generated model artifacts
+outputs/
+posterior/
+*.npz
+
+# IDE
+.vscode/
+# Generated model output
+/output/
+
+# Original reference dataset - redistribution rights pending
+/NFL_dataRaw.csv
