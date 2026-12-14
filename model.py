@@ -1,6 +1,8 @@
 """Python port of Andrew Mack, Bayesian Sports Modeling in R, chapter 17."""
 from pathlib import Path
 import argparse
+from zipfile import BadZipFile
+import zlib
 import numpy as np
 import pandas as pd
 
@@ -44,22 +46,75 @@ def stan_data(games):
             d[f'{side}_{m}']=games[f'{side}_{m}'].astype(int).tolist()
     return d,teams
 
-def fit_model(games, draws=10000, warmup=5000, chains=4):
+def fit_model(games, draws=10000, warmup=5000, chains=4, seed=1):
     from cmdstanpy import CmdStanModel
     d,teams=stan_data(games)
-    fit=CmdStanModel(stan_file=str(ROOT/'nfl.stan')).sample(data=d, chains=chains, parallel_chains=chains, iter_sampling=draws, iter_warmup=warmup, seed=1, max_treedepth=12)
+    fit=CmdStanModel(stan_file=str(ROOT/'nfl.stan')).sample(data=d, chains=chains, parallel_chains=chains, iter_sampling=draws, iter_warmup=warmup, seed=seed, max_treedepth=12)
     return fit,teams
 
-def compare_distributions(games, draws=1000, warmup=1000, chains=4):
+def compare_distributions(games, draws=1000, warmup=1000, chains=4, seed=1):
     from cmdstanpy import CmdStanModel
     import arviz as az
     models={k:CmdStanModel(stan_file=str(ROOT/f'{k}.stan')) for k in ('poisson','nbinom')}
     results={}
     for m in METRICS:
         y=pd.concat([games[f'home_{m}'],games[f'away_{m}']]).astype(int).tolist()
-        fits={k:az.from_cmdstanpy(posterior=model.sample(data={'N':len(y),'y':y},chains=chains,parallel_chains=chains,iter_sampling=draws,iter_warmup=warmup,seed=1),log_likelihood='log_lik') for k,model in models.items()}
+        fits={k:az.from_cmdstanpy(posterior=model.sample(data={'N':len(y),'y':y},chains=chains,parallel_chains=chains,iter_sampling=draws,iter_warmup=warmup,seed=seed),log_likelihood='log_lik') for k,model in models.items()}
         results[m]=az.compare(fits,ic='loo')
     return results
+
+def validate_posterior(params, teams):
+    if (teams.ndim != 1 or not teams.size or teams.dtype.kind != 'U'
+            or any(not name.strip() for name in teams) or len(set(teams)) != len(teams)):
+        raise ValueError('Expected a nonempty vector of unique team names')
+
+    vectors = ('home_advantage', 'p_extra_point', *INTERCEPTS.values())
+    matrices = [prefix + metric for metric in METRICS for prefix in ('att_', 'def_')]
+    missing = [name for name in (*vectors, *matrices) if name not in params]
+    if missing:
+        raise ValueError('Missing posterior parameters: ' + ', '.join(missing))
+
+    draws = params['home_advantage'].size
+    for name in (*vectors, *matrices):
+        values = params[name]
+        expected = (draws,) if name in vectors else (draws, len(teams))
+        if not draws or values.shape != expected:
+            raise ValueError(f'Invalid dimensions for {name}: got {values.shape}, '
+                             f'expected {expected} with at least one draw')
+        if values.dtype.kind not in 'fiu' or not np.isfinite(values).all():
+            raise ValueError(f'Expected finite numeric samples for {name}')
+    p = params['p_extra_point']
+    if ((p < 0) | (p > 1)).any():
+        raise ValueError('p_extra_point must be between 0 and 1')
+
+
+def save_posterior(path, params, teams):
+    path = Path(path)
+    names = np.asarray(teams)
+    validate_posterior(params, names)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('wb') as stream:
+        np.savez_compressed(stream, teams=names, **params)
+
+
+def load_posterior(path):
+    try:
+        with Path(path).open('rb') as stream:
+            archive = np.load(stream, allow_pickle=False)
+            if not isinstance(archive, np.lib.npyio.NpzFile):
+                raise ValueError('Expected a NumPy .npz archive')
+            with archive:
+                if 'teams' not in archive.files:
+                    raise ValueError('Missing team names')
+                names = archive['teams']
+                params = {key: archive[key] for key in archive.files if key != 'teams'}
+        validate_posterior(params, names)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f'Posterior file not found: {path}') from exc
+    except (BadZipFile, zlib.error, EOFError, OSError, ValueError, KeyError) as exc:
+        raise ValueError(f'Invalid posterior archive {path}: {exc}') from exc
+    return params, names.tolist()
+
 
 def simulate_scores(rng, att, defense, advantage, intercept):
     log_mean=att+defense+advantage+intercept+1e-6
@@ -100,7 +155,11 @@ def simulate_overtime(home_id,away_id,params,rng):
     return h,a,'home_win' if h>a else 'away_win' if a>h else 'tie'
 
 def simulate_matchup(home,away,params,teams,n=10000,seed=1):
-    if n<1: raise ValueError('Require positive simulations and distinct teams')
+    if n < 1:
+        raise ValueError('Simulation count must be positive')
+    for team in (home, away):
+        if team not in teams:
+            raise ValueError(f'Unknown team: {team}')
     rng=np.random.default_rng(seed)
     h,a=teams.index(home),teams.index(away)
     hp=points(simulate_home_scores(h,a,params,rng,n)).to_numpy(copy=True)
@@ -115,26 +174,90 @@ def calculate_metrics(results):
     h,a=results.home_points,results.away_points
     return pd.Series(dict(home_win_prob=(h>a).mean(),away_win_prob=(a>h).mean(),tie_prob=(h==a).mean(),home_team_total=h.median(),away_team_total=a.median(),full_game_total=(h+a).median(),home_spread=-(h-a).median(),away_spread=(h-a).median()))
 
-def plot_results(games,fit,teams,results,home,away,out):
+def plot_model(games,fit,teams,params,out):
     import matplotlib.pyplot as plt
     import arviz as az
     rankings(games).mov.sort_values().plot.barh(figsize=(8,10)); plt.tight_layout(); plt.savefig(out/'rankings.png'); plt.close()
     az.plot_trace(az.from_cmdstanpy(posterior=fit),var_names=['int_td_pass','int_td_rush','int_extra_point','int_safety']); plt.tight_layout(); plt.savefig(out/'trace.png'); plt.close('all')
-    params=fit.stan_variables()
     for m in METRICS:
         v=params['att_'+m]-params['def_'+m]
         q=np.quantile(v,[.05,.5,.95],axis=0)
         fig,ax=plt.subplots(figsize=(8,10)); ax.errorbar(q[1],teams,xerr=[q[1]-q[0],q[2]-q[1]],fmt='o'); ax.axvline(0,linestyle='--'); ax.set_title(m+' strength (90% credible interval)'); fig.tight_layout(); fig.savefig(out/f'{m}.png'); plt.close(fig)
+
+def plot_simulation(results,home,away,out):
+    import matplotlib.pyplot as plt
     bins=np.arange(max(results.home_points.max(),results.away_points.max())+2)-.5
     plt.hist(results.home_points,bins=bins,alpha=.5,label=home); plt.hist(results.away_points,bins=bins,alpha=.5,label=away); plt.legend(); plt.xlabel('Points'); plt.ylabel('Frequency'); plt.savefig(out/'scores.png'); plt.close()
 
-def main():
-    p=argparse.ArgumentParser(); p.add_argument('--data',type=Path,default=ROOT/'NFL_dataRaw.csv'); p.add_argument('--draws',type=int,default=10000); p.add_argument('--warmup',type=int,default=5000); p.add_argument('--chains',type=int,default=4); p.add_argument('--simulations',type=int,default=10000); p.add_argument('--compare',action='store_true'); p.add_argument('--prepare-only',action='store_true'); p.add_argument('--home',default='Dallas Cowboys'); p.add_argument('--away',default='Carolina Panthers'); p.add_argument('--out',type=Path,default=ROOT/'output'); args=p.parse_args()
-    args.out.mkdir(parents=True,exist_ok=True); games=prepare_data(args.data); games.to_csv(args.out/'games.csv',index=False); rankings(games).to_csv(args.out/'rankings.csv'); print(f'{len(games)} games'); print(rankings(games))
-    if args.prepare_only:return
+def run_fit(args, posterior):
+    games = prepare_data(args.data)
+    games.to_csv(args.out/'games.csv', index=False)
+    table = rankings(games)
+    table.to_csv(args.out/'rankings.csv')
+    print(f'{len(games)} games')
+    print(table)
+    if args.prepare_only:
+        return
     if args.compare:
-        for m,table in compare_distributions(games,chains=args.chains).items(): print(m,table); table.to_csv(args.out/f'loo_{m}.csv')
-    fit,teams=fit_model(games,args.draws,args.warmup,args.chains); print(fit.diagnose()); fit.summary().to_csv(args.out/'posterior_summary.csv'); params=fit.stan_variables(); np.savez_compressed(args.out/'posterior.npz',teams=np.array(teams),**params)
-    results=simulate_matchup(args.home,args.away,params,teams,args.simulations); results.to_csv(args.out/'simulations.csv',index=False); metrics=calculate_metrics(results); print(metrics); metrics.to_csv(args.out/'metrics.csv'); plot_results(games,fit,teams,results,args.home,args.away,args.out)
+        comparisons = compare_distributions(games, chains=args.chains, seed=args.fit_seed)
+        for metric, table in comparisons.items():
+            print(metric, table)
+            table.to_csv(args.out/f'loo_{metric}.csv')
 
-if __name__=='__main__':main()
+    fit, teams = fit_model(games, args.draws, args.warmup, args.chains, seed=args.fit_seed)
+    print(fit.diagnose())
+    fit.summary().to_csv(args.out/'posterior_summary.csv')
+    params = fit.stan_variables()
+    save_posterior(posterior, params, teams)
+    plot_model(games, fit, teams, params, args.out)
+    return params, teams
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--prepare-only', action='store_true')
+    modes.add_argument('--fit-only', action='store_true')
+    modes.add_argument('--simulate-only', action='store_true')
+    parser.add_argument('--compare', action='store_true')
+    parser.add_argument('--data', type=Path, default=ROOT/'NFL_dataRaw.csv')
+    parser.add_argument('--draws', type=int, default=10000)
+    parser.add_argument('--warmup', type=int, default=5000)
+    parser.add_argument('--chains', type=int, default=4)
+    parser.add_argument('--fit-seed', type=int, default=1)
+    parser.add_argument('--simulation-seed', type=int, default=1)
+    parser.add_argument('--simulations', type=int, default=10000)
+    parser.add_argument('--home', default='Dallas Cowboys')
+    parser.add_argument('--away', default='Carolina Panthers')
+    parser.add_argument('--out', type=Path, default=ROOT/'output')
+    parser.add_argument('--posterior', type=Path)
+    args = parser.parse_args(argv)
+    if args.compare and (args.prepare_only or args.simulate_only):
+        parser.error('--compare requires fitting and conflicts with --prepare-only or --simulate-only')
+    if args.simulations < 1:
+        parser.error('--simulations must be positive')
+
+    posterior = args.posterior or args.out/'posterior.npz'
+    args.out.mkdir(parents=True, exist_ok=True)
+    try:
+        if args.simulate_only:
+            params, teams = load_posterior(posterior)
+        else:
+            fitted = run_fit(args, posterior)
+            if args.prepare_only or args.fit_only:
+                return
+            params, teams = fitted
+        results = simulate_matchup(args.home, args.away, params, teams,
+                                   args.simulations, seed=args.simulation_seed)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+
+    results.to_csv(args.out/'simulations.csv', index=False)
+    metrics = calculate_metrics(results)
+    print(metrics)
+    metrics.to_csv(args.out/'metrics.csv')
+    plot_simulation(results, args.home, args.away, args.out)
+
+
+if __name__ == '__main__':
+    main()

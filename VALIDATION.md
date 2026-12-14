@@ -106,3 +106,83 @@ Historical out-of-sample backtesting is required before evaluating forecasting p
 ## 10. Conclusion
 
 The Python implementation demonstrates close agreement with both published reference examples and provides a reproducible starting point for further model development.
+## 11. Specification 001 — Independent Fitting and Simulation
+
+Validation date: December 13, 2026.
+
+### Implementation
+
+Implemented using Codex against the requirements in `specs/001_separate_fit_simulation.md`.
+
+Reported agent implementation time: 1 minute 41 seconds.
+
+### Automated Verification
+
+- Original tests: 5 passed.
+- Additional test cases: 18 passed.
+- Total: 23 passed.
+- Independent test execution time: 0.87 seconds.
+- Existing posterior archive compatibility verified.
+- Posterior serialization round-trip verified.
+- No reported modifications to Stan source files.
+- No new external dependencies.
+
+### Integration Verification
+
+Independent model fitting:
+
+- Historical games: 272.
+- Chains: 4.
+- Warmup iterations per chain: 5,000.
+- Posterior draws per chain: 10,000.
+- Total posterior draws: 40,000.
+- All reported Stan sampling diagnostics satisfactory.
+- Execution time: 114.917 seconds.
+- Posterior archive size: approximately 227 MiB.
+
+Independent simulation using the original posterior archive:
+
+- Matchup: Dallas Cowboys vs. Dallas Cowboys.
+- Simulations: 100,000.
+- Execution time: 2.838 seconds.
+- All eight reference metrics matched the original implementation.
+
+Independent simulation using the newly fitted posterior archive:
+
+- Matchup: Dallas Cowboys vs. Dallas Cowboys.
+- Simulations: 100,000.
+- Execution time: 2.801 seconds.
+- All eight reference metrics matched the original implementation.
+
+### Performance Comparison
+
+| Workflow | Execution time |
+|---|---:|
+| Original combined fitting and simulation | 122.745 seconds |
+| Simulation using original posterior | 2.838 seconds |
+| Simulation using newly fitted posterior | 2.801 seconds |
+
+Reusing the fitted posterior reduced repeated matchup execution time by approximately 97.7%, representing a speedup of approximately 43 times.
+
+Initial model fitting remains necessary.
+
+### Code Review
+
+Implementation reviewed against Specification 001.
+
+No blocking defects identified.
+
+Future improvements:
+
+- Atomic posterior archive writes.
+- Posterior provenance and version metadata.
+- Further isolation of unit tests from historical datasets.
+- Evaluation of posterior archive storage requirements.
+
+### Disposition
+
+Specification 001 accepted.
+
+Numerical regression and integration verification passed.
+
+Predictive accuracy remains to be evaluated through historical out-of-sample backtesting.
