@@ -10,12 +10,13 @@ ROOT = Path(__file__).resolve().parent
 METRICS = ('rush_td','pass_td','safeties','two_pointConv','extra_points','field_goals')
 INTERCEPTS = dict(zip(METRICS, ('int_td_rush','int_td_pass','int_safety','int_two_pointConv','int_extra_point','int_field_goal')))
 
-def prepare_data(path=ROOT/'NFL_dataRaw.csv'):
+def prepare_data(path=ROOT/'NFL_dataRaw.csv', *, regular_season_input=False):
     data = pd.read_csv(path)
     data['date'] = pd.to_datetime(data.date, format='%m-%d-%Y')
     keys = ['game_id','date']
     games = data[data.venue=='Home'].merge(data[data.venue=='Road'], on=keys, suffixes=('_home','_away'), validate='one_to_one')
-    games = games[games.date < '2024-01-13'].copy()
+    if not regular_season_input:
+        games = games[games.date < '2024-01-13'].copy()
     out = games[['date']].copy()
     out['week'] = games.week_home
     for side in ('home','away'):
@@ -190,7 +191,7 @@ def plot_simulation(results,home,away,out):
     plt.hist(results.home_points,bins=bins,alpha=.5,label=home); plt.hist(results.away_points,bins=bins,alpha=.5,label=away); plt.legend(); plt.xlabel('Points'); plt.ylabel('Frequency'); plt.savefig(out/'scores.png'); plt.close()
 
 def run_fit(args, posterior):
-    games = prepare_data(args.data)
+    games = prepare_data(args.data, regular_season_input=args.regular_season_input)
     games.to_csv(args.out/'games.csv', index=False)
     table = rankings(games)
     table.to_csv(args.out/'rankings.csv')
@@ -220,6 +221,8 @@ def main(argv=None):
     modes.add_argument('--fit-only', action='store_true')
     modes.add_argument('--simulate-only', action='store_true')
     parser.add_argument('--compare', action='store_true')
+    parser.add_argument('--regular-season-input', action='store_true',
+                        help='Trust a prefiltered regular-season CSV and skip the original date cutoff')
     parser.add_argument('--data', type=Path, default=ROOT/'NFL_dataRaw.csv')
     parser.add_argument('--draws', type=int, default=10000)
     parser.add_argument('--warmup', type=int, default=5000)

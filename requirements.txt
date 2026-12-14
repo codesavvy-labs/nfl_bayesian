@@ -4,3 +4,5 @@ matplotlib
 cmdstanpy
 arviz
 pytest
+nflreadpy==0.1.5
+polars>=1

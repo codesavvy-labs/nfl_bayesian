@@ -52,3 +52,80 @@ Choose at most one of `--prepare-only`, `--fit-only` and `--simulate-only`. With
 - Positive-only log intercepts imply baseline rates >=1 even for rare scoring events; retained from source, needs posterior predictive checks.
 - Team-strength plots use medians and 90% credible intervals rather than density ridges; random draws are vectorized and will not reproduce R's random sequence. The fair coin and 60% possession choice are collapsed to their equivalent marginal probability. Tie probability is calculated directly from final scores.
 - Median margin is a model spread estimate, not necessarily a market-equivalent fair spread. No out-of-sample validation yet.
+
+## Historical regular-season data (Specification 002)
+
+Activate the virtual environment from setup and install `pip install -r requirements.txt`.
+Generation uses nflverse via nflreadpy and Polars. It needs network access for
+uncached downloads. It does not read the Mack CSV or require CmdStan or PyArrow.
+The original model tests still use the local reference CSV.
+
+```bash
+python historical_data.py --help
+python historical_data.py --seasons 2023 2024 --out output/historical
+python -m pytest -q                        # offline suite
+python -m pytest -q historical_integration.py  # checks both generated seasons in output/historical
+python model.py --prepare-only --regular-season-input --data output/historical/model_2024.csv --out output/prepared_2024
+```
+
+Select either season alone with e.g. `--seasons 2023`. Only complete 2023 and
+2024 seasons are supported. Each run writes `canonical_YEAR.csv` and
+`model_YEAR.csv` per season, plus one `manifest.json` for that invocation.
+It records UTC acquisition time, versions, requested seasons, validation counts
+and CSV SHA-256 hashes. Identical source rows sort by season, week, game ID
+and venue. Upstream revisions may change results. Use separate subdirectories
+of the Git-ignored `output/` to retain earlier runs. If choosing another path
+inside the repository, exclude it from Git too. A failed validation exits
+nonzero before replacing any files. Older outputs may still exist.
+
+**Use `--regular-season-input` only with prefiltered data.** The original
+preparation cutoff excludes dates on or after January 13, 2024, including
+the entire 2024 season. This opt-in skips that cutoff and trusts the supplied
+CSV. The legacy schema has no season-type field. The default workflow retains
+the original filter. Preparation alone performs no sampling.
+
+### Source fields and checks
+
+Both `load_schedules` and weekly `load_team_stats` must match on season,
+week, game_id and team. Only schedule `game_type=REG` and team
+`season_type=REG` rows enter the datasets.
+
+| Canonical fields | nflverse source |
+| --- | --- |
+| season, week, game_id, date | Schedule season, week, game_id, gameday (ISO date) |
+| team, opponent, venue, actual_points | Schedule home_team/home_score (Home) and away_team/away_score (Road), checked against team and opponent_team. LA and LAR both become Los Angeles Rams. |
+| rushing_tds, passing_tds, def_tds, special_teams_tds, fumble_recovery_tds | Same weekly fields. Receiving touchdowns would double count passing touchdowns. |
+| safeties | def_safeties |
+| offensive_two_point_conversions | passing_2pt_conversions + rushing_2pt_conversions |
+| defensive_two_point_conversions | def_2pt_made |
+| extra_points, field_goals | pat_made, fg_made |
+
+Each season must have 272 distinct games with two opposing teams and 544
+matched records. For both 2023 and 2024, those records must cover all 32
+recognized NFL teams after normalization. Each team must play exactly 17
+games and appear at most once per regular-season week. Schedule errors
+identify the season, affected teams and failed checks, including the week
+for repeated appearances.
+
+The schedule designations must agree with the road and home
+codes in the nflverse game ID, including at neutral sites. Missing values,
+invalid counts, duplicate or unmatched rows and score disagreements fail validation.
+Both formats must yield six points per touchdown, two per safety or conversion,
+one per extra point and three per field goal. A mismatch can indicate an
+unsupported or overlapping event. Totals alone cannot reveal offsetting errors
+or establish the play mechanism. The integration checks cover the 14 documented
+2023 category discrepancies. See [research notes](research/DATA_VALIDATION.md)
+for the prior play-by-play investigation.
+
+The adapter formats dates as MM-DD-YYYY and maps actual_points, rushing_tds
+and passing_tds to total_points, rush_td and pass_td. It sums defensive,
+special-teams and fumble recovery touchdowns into defense_td. Only model
+preparation adds defense_td to rush_td. Combining offensive and defensive
+conversions in two_pointConv is a legacy limitation and implies no statistical
+equivalence. Effects on fitted parameters and predictions remain untested.
+
+The optional reference comparison uses `python research/reconcile_scores.py`
+followed by `python research/compare_reference.py` with the local Mack CSV.
+Keep Andrew Mack's original attribution and check applicable nflverse and
+reference licensing terms before redistribution. Attribution alone does not
+grant redistribution rights.

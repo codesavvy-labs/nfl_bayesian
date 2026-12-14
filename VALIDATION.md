@@ -186,3 +186,55 @@ Specification 001 accepted.
 Numerical regression and integration verification passed.
 
 Predictive accuracy remains to be evaluated through historical out-of-sample backtesting.
+## Specification 002 — Historical Data Pipeline
+
+**Validation date:** December 14, 2026  
+**Status:** Verified and approved
+
+### Independent Verification Results
+
+| Verification | Result |
+|---|---|
+| Unit tests | 63 passed |
+| Historical integration tests | 3 passed |
+| 2023 regular-season games | 272 |
+| 2024 regular-season games | 272 |
+| Total team-game records | 1,088 |
+| Canonical score reconciliation | 100% |
+| Model-compatible score reconciliation | 100% |
+| Schedule completeness | Passed |
+| Dataset SHA-256 reproducibility | Passed |
+| Original reference dataset integrity | Preserved |
+| Stan source changes | None |
+
+### Code Review
+
+Initial human code review identified a specification deficiency involving individual team schedule completeness.
+
+The specification was amended to require:
+
+- Exactly 32 recognized teams per season.
+- Exactly 17 games per team.
+- No duplicate team appearances within a regular-season week.
+- Actionable validation diagnostics.
+
+Codex implemented the additional requirements and three negative tests.
+
+Independent regression testing passed. All four generated dataset checksums remained unchanged following the correction.
+
+Final source code review approved the correction.
+
+### Known Limitations
+
+- Historical acquisition currently supports complete 2023 and 2024 regular seasons.
+- Legacy scoring-category aggregation remains unchanged.
+- Raw upstream data snapshots are not retained.
+- Dataset publication is not atomic across the complete output file set.
+- Exact score reconciliation does not eliminate the possibility of offsetting scoring-category errors.
+- Statistical effects of the corrected historical data remain unverified.
+
+### Disposition
+
+Specification 002 is approved for local repository commit.
+
+Historical backtesting, posterior comparisons and predictive accuracy measurements are deferred to Specification 003.
