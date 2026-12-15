@@ -76,3 +76,27 @@ Team statistics and play-by-play records were both obtained through nflverse. Th
 The effect of the corrected scoring data on posterior parameter estimates and predictive accuracy has not yet been measured.
 
 No changes to the existing statistical model were made during this investigation.
+
+## Specification 004 historical source audit
+
+The 2016–2025 nflverse regular-season schedules and weekly statistics
+contained 2,639 completed games and 5,278 team records. All required scoring
+fields were present. Every canonical and model-compatible score matched the
+schedule using the existing formula. No new scoring discrepancies surfaced.
+
+Schedules and game IDs used SD in 2016 and OAK through 2019. Weekly team
+identifiers used LAC and LV throughout. Both sources used WAS across the
+Washington name changes. To keep each franchise in one of the same 32 model
+teams, normalization accepts these aliases in addition to canonical names.
+
+| Historical aliases | Canonical franchise |
+| --- | --- |
+| SD, San Diego Chargers | Los Angeles Chargers (LAC) |
+| OAK, Oakland Raiders | Las Vegas Raiders (LV) |
+| Washington Redskins, Washington Football Team | Washington Commanders (WAS) |
+
+Original game IDs remain intact for joins and provenance. The canceled
+2022 Week 17 Buffalo at Cincinnati game was absent from both downloads.
+Synthetic tests cover a schedule entry without final scores and partial
+statistics with or without that entry. A populated final score triggers
+a failure because it conflicts with the documented cancellation.

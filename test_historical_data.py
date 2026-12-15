@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import hashlib
 import json
 
@@ -9,17 +10,19 @@ import model
 from research.teams import TEAM_NAMES
 
 
-def fixture_data(n=1, overrides=None):
+def fixture_data(n=1, overrides=None, season=2024):
     games, stats = [], []
     teams = ['LA', 'DAL'] + [t for t in TEAM_NAMES if t not in ('LA', 'LAR', 'DAL')]
+    if season == 2022:
+        teams = ['CIN', 'BUF'] + [t for t in teams if t not in ('CIN', 'BUF')]
     for i in range(n):
         week = i // 16 + 1
         start = (i % 16) * 2
         home, away = teams[start:start+2]
         if overrides and i in overrides:
             week, home = overrides[i]
-        key = dict(game_id=f'2024_{week:02d}_{away}_{home}', season=2024, week=week)
-        games.append(dict(**key, game_type='REG', gameday='2024-09-08',
+        key = dict(game_id=f'{season}_{week:02d}_{away}_{home}', season=season, week=week)
+        games.append(dict(**key, game_type='REG', gameday=(date(season, 9, 8) + timedelta(weeks=week-1)).isoformat(),
                           home_team=home, away_team=away, home_score=42, away_score=0))
         for team, opponent in [(home, away), (away, home)]:
             counts = dict.fromkeys(h.COUNTS, int(team == home))
@@ -32,6 +35,11 @@ def transform(games, stats):
 
 
 def test_normalization():
+    assert len(set(TEAM_NAMES.values())) == 32
+    for code, name in TEAM_NAMES.items():
+        assert h.normalize_team(code) == h.normalize_team(name) == name
+    with pytest.raises(ValueError, match='New York'):
+        h.normalize_team('New York')
     for name in ('LA', 'LAR', 'Los Angeles Rams'):
         assert h.normalize_team(name) == 'Los Angeles Rams'
     with pytest.raises(ValueError, match='XYZ'):
@@ -67,6 +75,8 @@ def test_isolated_scoring(field, points):
 
 @pytest.mark.parametrize('change,message', [
     (lambda g,s: g[0].pop('home_score'), 'missing columns'),
+    (lambda g,s: g[0].update(gameday='2024-02-30'), 'invalid date'),
+    (lambda g,s: g[0].update(gameday='2023-09-01'), 'outside requested season'),
     (lambda g,s: [r.pop('pat_made') for r in s], 'missing columns'),
     (lambda g,s: s[0].update(fg_made=None), 'Missing fg_made'),
     (lambda g,s: s[0].update(def_tds=-1), 'nonnegative integer'),
@@ -143,7 +153,7 @@ def test_generation(tmp_path, monkeypatch):
     assert prepared.home_estimated_points.eq(42).all()
 
 
-@pytest.mark.parametrize('args', [[], ['--seasons'], ['--seasons','2022'],
+@pytest.mark.parametrize('args', [[], ['--seasons'], ['--seasons','2015'], ['--seasons','2026'],
                                   ['--seasons','2024','2024'], ['--seasons','bad']])
 def test_invalid_cli(args):
     with pytest.raises(SystemExit) as error:
@@ -158,3 +168,115 @@ def test_incomplete_season(tmp_path, monkeypatch, capsys):
     assert error.value.code == 2
     assert 'expected 272' in capsys.readouterr().err
     assert not list(tmp_path.iterdir())
+
+
+def test_schedule_metadata():
+    assert sorted(h.SEASONS) == list(range(2016, 2026))
+    assert sum(rules.games for rules in h.SEASONS.values()) == 2_639
+    assert sum(rules.team_records for rules in h.SEASONS.values()) == 5_278
+    for year, rules in h.SEASONS.items():
+        standard = 16 if year <= 2020 else 17
+        assert (rules.year, rules.games_per_team, rules.max_week) == (year, standard, standard + 1)
+        assert rules.games == (271 if year == 2022 else 16 * standard)
+        assert rules.team_records == 2 * rules.games
+        assert rules.exceptions == ({'Buffalo Bills': 16, 'Cincinnati Bengals': 16}
+                                    if year == 2022 else {})
+        assert sum(rules.exceptions.get(t, standard) for t in set(TEAM_NAMES.values())) == rules.team_records
+
+
+@pytest.mark.parametrize('alias,code', [
+    ('SD', 'LAC'), ('San Diego Chargers', 'LAC'), ('OAK', 'LV'), ('Oakland Raiders', 'LV'),
+    ('Washington Football Team', 'WAS'), ('Washington Redskins', 'WAS')])
+def test_franchise_continuity(alias, code):
+    assert h.normalize_team(alias) == TEAM_NAMES[code]
+
+
+def test_historical_ids():
+    games, stats = fixture_data(season=2016)
+    for row in games + stats:
+        row['game_id'] = '2016_01_SD_OAK'
+    games[0].update(home_team='OAK', away_team='SD')
+    stats[0].update(team='LV', opponent_team='LAC')
+    stats[1].update(team='LAC', opponent_team='LV')
+    rows = h.canonical_rows(pl.DataFrame(games), pl.DataFrame(stats), [2016])
+    assert [r['team'] for r in rows] == [TEAM_NAMES['LV'], TEAM_NAMES['LAC']]
+
+
+@pytest.mark.parametrize('present,partial', [(False, False), (False, True), (True, False), (True, True)])
+def test_cancellation(tmp_path, monkeypatch, present, partial):
+    games, stats = fixture_data(272, season=2022)
+    if present:
+        games[256].update(home_score=None, away_score=None, gameday='2023-01-02')
+    else:
+        games.pop(256)
+    if partial:
+        stats[512]['pat_made'] = None
+    else:
+        del stats[512:514]
+    monkeypatch.setattr(h, 'acquire', lambda seasons: (pl.DataFrame(games), pl.DataFrame(stats)))
+    report = h.generate([2022], tmp_path)['seasons'][2022]
+    assert report['games'] == 271 and report['team_records'] == 542
+    exclusion, = report['canceled_games']
+    assert exclusion['schedule_present'] is present
+    assert exclusion['reason'] and exclusion['game_id'] == '2022_17_BUF_CIN'
+    excluded = exclusion['excluded_partial_statistics']
+    assert set(excluded) == ({'Buffalo Bills', 'Cincinnati Bengals'} if partial else set())
+    if partial:
+        assert excluded['Cincinnati Bengals']['pat_made'] is None
+    for path in tmp_path.glob('*.csv'):
+        assert exclusion['game_id'] not in path.read_text()
+
+
+@pytest.mark.parametrize('change,match', [
+    (lambda g,s: g.update(home_score=0), 'no final scores'),
+    (lambda g,s: g.update(home_score=7, away_score=3), 'no final scores'),
+    (lambda g,s: g.update(away_team='KC'), 'team mismatch'),
+    (lambda g,s: s.update(team='KC'), 'team mismatch'),
+    (lambda g,s: s.update(opponent_team=s['team']), 'team mismatch'),
+    (lambda g,s: s.update(week=18), 'week mismatch'),
+    (lambda g,s: g.update(game_id='2022_17_KC_CIN'), 'Missing home_score'),
+])
+def test_invalid_cancellation(change, match):
+    games, stats = fixture_data(257, season=2022)
+    game, stat = games[-1], stats[-1]
+    game.update(home_score=None, away_score=None)
+    change(game, stat)
+    with pytest.raises(ValueError, match=match):
+        h.canonical_rows(pl.DataFrame([game]), pl.DataFrame([stat]), [2022])
+
+
+def test_old_schedule_week_limit():
+    games, stats = fixture_data(1, {0: (18, 'LA')}, season=2020)
+    with pytest.raises(ValueError, match='Invalid week'):
+        h.canonical_rows(pl.DataFrame(games), pl.DataFrame(stats), [2020])
+
+
+def test_multiple_eras_staging(tmp_path, monkeypatch):
+    games, stats = fixture_data(256, season=2016)
+    later, weekly = fixture_data(272, season=2025)
+    games.extend(later)
+    stats.extend(weekly)
+    monkeypatch.setattr(h, 'acquire', lambda seasons: (pl.DataFrame(games), pl.DataFrame(stats)))
+    h.main(['--seasons', '2016', '2025', '--out', str(tmp_path)])
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    assert len(before) == 5
+    assert len(before['canonical_2016.csv'].splitlines()) == 513
+    games[0]['gameday'] = '2016-09-09'
+    games.pop()
+    del stats[-2:]
+    with pytest.raises(ValueError, match='2025: expected 272'):
+        h.generate([2016, 2025], tmp_path)
+    assert before == {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+
+
+def test_wrong_2022_short_schedule():
+    # Give Buffalo a 17th game in place of Arizona, preserving league totals.
+    games, stats = fixture_data(272, {258: (17, 'BUF')}, season=2022)
+    games.pop(256)
+    del stats[512:514]
+    rows = h.canonical_rows(pl.DataFrame(games), pl.DataFrame(stats), [2022])
+    assert len(rows) == 542
+    with pytest.raises(ValueError) as error:
+        h.validate_team_schedules(2022, rows)
+    assert 'Buffalo Bills expected 16 games, got 17' in str(error.value)
+    assert 'Arizona Cardinals expected 17 games, got 16' in str(error.value)

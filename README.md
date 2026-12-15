@@ -28,7 +28,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -c 'import cmdstanpy as cs; cs.install_cmdstan(version="2.40.0", cores=2); print(cs.cmdstan_path())'
 
-python historical_data.py --seasons 2023 2024 --out output/historical
+python historical_data.py --seasons 2016 2017 2018 2019 2020 2021 2022 2023 2024 2025 --out output/historical
 python -m pytest -q
 python -m pytest -q historical_integration.py
 
@@ -41,7 +41,7 @@ python model.py --simulate-only --out output/smoke --home "Dallas Cowboys" --awa
 ```
 
 The default tests run offline without data files or sampling. The separate
-integration suite reads both generated seasons. Check for 272 prepared games
+integration suite reads all ten generated seasons. For the 2024 example, expect 272 prepared games
 and 32 teams. Simulation loads `output/smoke/posterior.npz` and writes results
 alongside it. Use the smoke run only to check execution.
 
@@ -87,7 +87,7 @@ Choose at most one of `--prepare-only`, `--fit-only` and `--simulate-only`. With
 - Team-strength plots use medians and 90% credible intervals rather than density ridges; random draws are vectorized and will not reproduce R's random sequence. The fair coin and 60% possession choice are collapsed to their equivalent marginal probability. Tie probability is calculated directly from final scores.
 - Median margin is a model spread estimate, not necessarily a market-equivalent fair spread. No out-of-sample validation yet.
 
-## Historical regular-season data (Specification 002)
+## Historical regular-season data (Specifications 002 and 004)
 
 Use the virtual environment from the quick start.
 Generation uses nflverse via nflreadpy and Polars. It needs network access for
@@ -95,14 +95,15 @@ uncached downloads. It does not read the Mack CSV or require CmdStan or PyArrow.
 
 ```bash
 python historical_data.py --help
-python historical_data.py --seasons 2023 2024 --out output/historical
+python historical_data.py --seasons 2016 2017 2018 2019 2020 2021 2022 2023 2024 2025 --out output/historical
 python -m pytest -q                        # offline suite
-python -m pytest -q historical_integration.py  # checks both generated seasons in output/historical
+python -m pytest -q historical_integration.py  # checks all ten generated seasons in output/historical
 python model.py --prepare-only --regular-season-input --data output/historical/model_2024.csv --out output/prepared_2024
 ```
 
-Select either season alone with e.g. `--seasons 2023`. Only complete 2023 and
-2024 seasons are supported. Each run writes `canonical_YEAR.csv` and
+Select any subset of 2016–2025 once each, for example `--seasons 2016 2022`.
+The integration suite requires all ten seasons from one run. Set
+`HISTORICAL_OUT` to test a different output directory. Each run writes `canonical_YEAR.csv` and
 `model_YEAR.csv` per season, plus one `manifest.json` for that invocation.
 It records UTC acquisition time, versions, requested seasons, validation counts
 and CSV SHA-256 hashes. Identical source rows sort by season, week, game ID
@@ -133,12 +134,19 @@ week, game_id and team. Only schedule `game_type=REG` and team
 | defensive_two_point_conversions | def_2pt_made |
 | extra_points, field_goals | pat_made, fg_made |
 
-Each season must have 272 distinct games with two opposing teams and 544
-matched records. For both 2023 and 2024, those records must cover all 32
-recognized NFL teams after normalization. Each team must play exactly 17
-games and appear at most once per regular-season week. Schedule errors
-identify the season, affected teams and failed checks, including the week
-for repeated appearances.
+| Seasons | Games per season | Team records | Games per team | Last week |
+| --- | ---: | ---: | --- | ---: |
+| 2016–2020 | 256 | 512 | 16 | 17 |
+| 2021, 2023–2025 | 272 | 544 | 17 | 18 |
+| 2022 | 271 | 542 | 17 except Buffalo and Cincinnati (16) | 18 |
+
+Every completed game requires two opposing teams. All 32 franchises must
+appear each season, each at most once per week. The manifest records
+expected counts, week limits, exceptions and canceled games. Only
+`2022_17_BUF_CIN` may be absent or listed with both scores null. Its
+participants and week must match. Any partial weekly rows are logged by
+team with their scoring fields and excluded even if the schedule omits the game.
+See [historical validation](research/DATA_VALIDATION.md) for franchise aliases.
 
 The schedule designations must agree with the road and home
 codes in the nflverse game ID, including at neutral sites. Missing values,
