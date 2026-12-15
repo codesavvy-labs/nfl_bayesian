@@ -1,46 +1,75 @@
 # NFL Bayesian model — Chapter 17 Python port
 
-Based on the supplied R implementation by Andrew Mack, Bayesian Sports Modeling in R, chapter 17. Keep attribution; verify redistribution rights before publishing the supplied data or derived source publicly.
+This Python port builds on Andrew Mack's methodology and R implementation in
+[*Bayesian Sports Models in R: A Bayesian Primer*](https://books.google.com/books/about/Bayesian_Sports_Models_in_R.html?id=2FPq0AEACAAJ)
+(2024), Chapter 17, NFL Log-Linear Poisson Model.
 
-## WSL Ubuntu setup
+On December 14, 2026, Andrew Mack granted Thomas Haley permission to share
+his implementation and associated work on GitHub. See
+[ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) for the scope of that permission.
+Do not distribute the original reference dataset. Questions about the Stan
+sources and sublicensing remain open for [human review](PUBLICATION_REPORT.md).
+
+## Public quick start (Ubuntu or WSL, Bash)
+
+Run from the project root. Python 3.12 and CmdStan 2.40.0 were used for
+verification. Installation and uncached nflverse downloads need internet access.
+Skip the CmdStan installation if already installed. Only fitting needs CmdStan.
 
 ```bash
+sudo apt install build-essential python3-venv
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-python -c 'import cmdstanpy; cmdstanpy.install_cmdstan(cores=4)'
-pytest -q
+python -m pip install -r requirements.txt
+python -c 'import cmdstanpy as cs; cs.install_cmdstan(version="2.40.0", cores=2); print(cs.cmdstan_path())'
+
+python historical_data.py --seasons 2023 2024 --out output/historical
+python -m pytest -q
+python -m pytest -q historical_integration.py
+
+# The generated 2024 CSV already contains only regular-season games.
+python model.py --prepare-only --regular-season-input --data output/historical/model_2024.csv --out output/prepared_2024
+
+# Smoke test only. Fit prepares its own input from the same CSV.
+python model.py --fit-only --regular-season-input --data output/historical/model_2024.csv --out output/smoke --chains 2 --warmup 100 --draws 100
+python model.py --simulate-only --out output/smoke --home "Dallas Cowboys" --away "Carolina Panthers" --simulations 1000
 ```
-Fitting requires CmdStan, a C++ toolchain and make (Ubuntu users can install the build tools with `sudo apt install build-essential python3-venv`). Simulation from a saved archive can skip CmdStan installation and needs no historical CSV.
+
+The default tests run offline without data files or sampling. The separate
+integration suite reads both generated seasons. Check for 272 prepared games
+and 32 teams. Simulation loads `output/smoke/posterior.npz` and writes results
+alongside it. Use the smoke run only to check execution.
+
+### Full fit and posterior reuse
+
+For inference, run the longer default fit and inspect diagnostics before
+interpreting results. Use a separate output directory to keep the smoke run.
+
+```bash
+python model.py --fit-only --regular-season-input --data output/historical/model_2024.csv --out output/full --fit-seed 1
+python model.py --simulate-only --posterior output/full/posterior.npz --out output/rematch \
+    --home "Carolina Panthers" --away "Dallas Cowboys" --simulations 10000 --simulation-seed 42
+```
+
+### Optional reference regressions
+
+If you already have Andrew Mack's original `NFL_dataRaw.csv`, keep it private
+in the ignored project-root location and run `python -m pytest -q reference_regression.py`.
+This exercises default data preparation and both mocked fit workflows.
+Omitting `--data` during preparation or fitting selects this legacy input.
+See [VALIDATION.md](VALIDATION.md) for the completed reference comparisons
+and [historical research](research/DATA_VALIDATION.md) for scoring checks.
+Backtesting and additional predictive variables are planned research.
 
 ## Execution modes
 
 By default, files go to `output/`. Use `--out` to select another directory. Each run replaces files with the same names, so use separate directories to keep multiple predictions.
 
-```bash
-# Prepare games.csv and rankings.csv without fitting
-python model.py --prepare-only --data NFL_dataRaw.csv
-
-# Fit once and save output/posterior.npz
-python model.py --fit-only --fit-seed 1
-
-# Reuse that fit for different matchups
-python model.py --simulate-only --home "Dallas Cowboys" --away "Carolina Panthers"
-python model.py --simulate-only --posterior output/posterior.npz --out output/rematch \
-    --home "Carolina Panthers" --away "Dallas Cowboys" --simulations 10000 --simulation-seed 42
-
-# Combined fit and simulation with a short smoke test
-python model.py --draws 100 --warmup 100 --chains 2 --simulations 1000
-
-# Run 12 additional distribution fits before the combined workflow
-python model.py --compare
-```
-
-The short run is only a smoke test. The default fit uses four chains with 5,000 warmup and 10,000 retained draws per chain. Fitting prints diagnostics and writes the prepared tables, posterior summary, rankings, trace and team-strength plots. The archive stores posterior draws and team names in model order. `--posterior PATH` overrides `<out>/posterior.npz` for both saving and loading.
+The default fit uses four chains with 5,000 warmup and 10,000 retained draws per chain. Fitting prints diagnostics and writes the prepared tables, posterior summary, rankings, trace and team-strength plots. The archive stores posterior draws and team names in model order. `--posterior PATH` overrides `<out>/posterior.npz` for both saving and loading.
 
 Simulation prints prediction metrics and writes `simulations.csv`, `metrics.csv` and `scores.png`. Use exact team names from the fit. Both sides may use the same team. The default is 10,000 simulations. Both seeds default to 1. Reuse the same archive, matchup, count and simulation seed to reproduce a prediction.
 
-Choose at most one of `--prepare-only`, `--fit-only` and `--simulate-only`. With none selected, the model fits and then simulates. `--compare` works with the combined workflow or `--fit-only` and uses the fit seed.
+Choose at most one of `--prepare-only`, `--fit-only` and `--simulate-only`. With none selected, the model fits and then simulates. `--compare` works with the combined workflow or `--fit-only` and uses the fit seed for 12 additional distribution fits.
 
 ## Scope and known limitations
 
@@ -55,10 +84,9 @@ Choose at most one of `--prepare-only`, `--fit-only` and `--simulate-only`. With
 
 ## Historical regular-season data (Specification 002)
 
-Activate the virtual environment from setup and install `pip install -r requirements.txt`.
+Use the virtual environment from the quick start.
 Generation uses nflverse via nflreadpy and Polars. It needs network access for
 uncached downloads. It does not read the Mack CSV or require CmdStan or PyArrow.
-The original model tests still use the local reference CSV.
 
 ```bash
 python historical_data.py --help

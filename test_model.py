@@ -5,8 +5,28 @@ import numpy as np
 import pandas as pd
 from model import *
 
-def test_data():
-    g=prepare_data(); d,t=stan_data(g)
+
+@pytest.fixture
+def input_csv(tmp_path):
+    rows = []
+    for game in range(17):
+        # Sixteen distinct pairs, then a rematch exactly at the cutoff.
+        date = '01-06-2024' if game < 16 else '01-13-2024'
+        for offset, venue in enumerate(('Home', 'Road')):
+            touchdown = int(venue == 'Home' and game != 0)
+            rows.append(dict(game_id=game, date=date, week=18 + game // 16,
+                             team=f'Team{2 * (game % 16) + offset}', venue=venue,
+                             total_points=7 * touchdown, rush_td=0, pass_td=0,
+                             defense_td=touchdown, extra_points=touchdown,
+                             safeties=0, two_pointConv=0, field_goals=0))
+    path = tmp_path / 'synthetic.csv'
+    pd.DataFrame(rows).to_csv(path, index=False)
+    return path
+
+
+def test_data(input_csv):
+    g = prepare_data(input_csv) if input_csv is not None else prepare_data()
+    d, t = stan_data(g)
     assert len(t)==32 and d['N']==len(g)
     assert g.date.max()<pd.Timestamp('2024-01-13')
     assert not g.duplicated(['date','home_team','away_team']).any()
@@ -116,7 +136,7 @@ def test_simulate_only(tmp_path, posterior, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize('fit_only', [True, False])
-def test_fit_workflow(tmp_path, posterior, monkeypatch, fit_only, capsys):
+def test_fit_workflow(tmp_path, posterior, monkeypatch, fit_only, capsys, input_csv):
     params, teams = posterior
     fit = Mock()
     fit.stan_variables.return_value = params
@@ -128,6 +148,8 @@ def test_fit_workflow(tmp_path, posterior, monkeypatch, fit_only, capsys):
     monkeypatch.setattr(model, 'plot_model', plot)
     args = ['--out', str(tmp_path), '--fit-seed', '17', '--home', 'A', '--away', 'B',
             '--simulations', '50']
+    if input_csv is not None:
+        args.extend(["--data", str(input_csv)])
     if fit_only:
         args.append('--fit-only')
         monkeypatch.setattr(model, 'simulate_matchup', Mock(side_effect=AssertionError))
