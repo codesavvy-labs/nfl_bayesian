@@ -34,9 +34,21 @@ TEAM_NAMES = {
     "WAS": "Washington Commanders",
 }
 
+
+HISTORICAL_ALIASES = {
+    "SD": "LAC",
+    "San Diego Chargers": "LAC",
+    "OAK": "LV",
+    "Oakland Raiders": "LV",
+    "Washington Redskins": "WAS",
+    "Washington Football Team": "WAS",
+}
+
+
 def normalize_team(identifier):
+    identifier = HISTORICAL_ALIASES.get(identifier, identifier)
     if identifier in TEAM_NAMES.values():
         return identifier
     if identifier in TEAM_NAMES:
         return TEAM_NAMES[identifier]
-    raise ValueError(f"Unknown NFL team {identifier!r}, expected a 2023/2024 abbreviation or full name")
+    raise ValueError(f"Unknown NFL team {identifier!r}, expected a supported abbreviation or full name")

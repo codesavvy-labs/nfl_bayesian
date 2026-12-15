@@ -226,7 +226,7 @@ Final source code review approved the correction.
 
 ### Known Limitations
 
-- Historical acquisition currently supports complete 2023 and 2024 regular seasons.
+- Specification 002 initially supported complete 2023 and 2024 regular seasons.
 - Legacy scoring-category aggregation remains unchanged.
 - Raw upstream data snapshots are not retained.
 - Dataset publication is not atomic across the complete output file set.
@@ -238,3 +238,18 @@ Final source code review approved the correction.
 Specification 002 is approved for local repository commit.
 
 Historical backtesting, posterior comparisons and predictive accuracy measurements are deferred to Specification 003.
+
+## Specification 004 — Historical schedules
+
+The original ten-season acquisition produced 2,639 games and 5,278 team
+records. The complete-specification review corrected the totals in sections
+4 and 19 and reproduced all 20 CSV hashes from saved nflverse inputs.
+Both 2023 and 2024 CSV pairs matched the previous local outputs byte for byte.
+
+The follow-up verification passed 87 offline tests, 12 historical integration
+tests and 3 reference regressions. All ten seasons passed both scoring checks,
+model preparation and Stan data construction with 32 teams each.
+
+See the [implementation report](specs/004_implementation_report.md),
+[source audit](research/DATA_VALIDATION.md) and
+[reproduction commands](README.md#historical-regular-season-data-specifications-002-and-004).
