@@ -4,11 +4,16 @@ This Python port builds on Andrew Mack's methodology and R implementation in
 [*Bayesian Sports Models in R: A Bayesian Primer*](https://books.google.com/books/about/Bayesian_Sports_Models_in_R.html?id=2FPq0AEACAAJ)
 (2024), Chapter 17, NFL Log-Linear Poisson Model.
 
-On December 14, 2026, Andrew Mack granted Thomas Haley permission to share
-his implementation and associated work on GitHub. See
-[ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) for the scope of that permission.
-Do not distribute the original reference dataset. Questions about the Stan
-sources and sublicensing remain open for [human review](PUBLICATION_REPORT.md).
+Thomas Haley's Python implementation and the included Stan code are available
+under the [MIT License](LICENSE). On December 14, 2026, Andrew Mack authorized
+publication on GitHub and confirmed in a follow-up email that his permission
+included the Chapter 17 Stan source and the choice of open-source license.
+See [Acknowledgments](ACKNOWLEDGMENTS.md) and the
+[publication report](PUBLICATION_REPORT.md) for scope and provenance.
+
+Dependencies retain their own licenses. The MIT license does not cover the
+book or datasets. Do not distribute the original reference dataset. Check
+the applicable nflverse and upstream data terms before sharing generated data.
 
 ## Public quick start (Ubuntu or WSL, Bash)
 

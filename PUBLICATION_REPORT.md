@@ -114,3 +114,60 @@ in the README. Predictive improvements and additional variables remain future wo
 | AC-013 | Pass | Reference checksum unchanged, ignored and absent from Git |
 | AC-014 | Pass | Specifications 001–002, validation and research retained |
 | AC-015 | Pass | No commit, remote change, push or publication |
+
+## Final publication-readiness addendum — December 15, 2026
+
+This update supersedes the earlier licensing and Git identity review items.
+The original verification results and model limitations remain in effect.
+
+### Permission and licensing
+
+On December 14, Andrew Mack authorized Thomas Haley to publish the Python
+implementation and associated work on GitHub. In a second email on December
+14, 2026, Mack expressly included the Chapter 17 Stan source and authorized
+Haley to select an open-source license. Both emails remain private.
+
+The project selected the [MIT License](LICENSE) for the software, including
+the Chapter 17 adaptation in `nfl.stan`. Separate notices credit Mack's
+incorporated code and Haley's project contributions. No copyright years
+were inferred. Dependencies retain their own licenses. The MIT grant does
+not cover the book, reference CSV or historical datasets. Review applicable
+nflverse and upstream terms before redistributing data or derived outputs.
+
+### Comparison model provenance
+
+**Verified evidence.** The local Chapter 17 R script matches the copy in
+`BSMR_full_code.zip`. Section 4 fits intercept-only Poisson and negative
+binomial models with `brms` and compares them using LOO. Section 5 embeds
+the main NFL Stan model. The book code archive contains no standalone Stan
+files. Both `poisson.stan` and `nbinom.stan` match the downloaded
+`nfl_bayesian_python.zip`, initial commit `8db005b` and current files byte
+for byte. The translation's `compare_distributions()` uses CmdStanPy and
+ArviZ for the comparison. Its README documents explicit priors that may
+differ from the brms defaults.
+
+**Assessment.** The evidence favors project-specific replacements written
+during translation. No evidence of copying from a separate source surfaced.
+Git begins after translation, and the accessible local session records start
+after the initial commit. Without the generation transcript, independent
+authorship cannot be confirmed or third-party adaptation ruled out.
+
+### Independent verification and release review
+
+A fresh local run against the existing datasets passed all **69 tests**.
+
+| Suite | Result |
+| --- | ---: |
+| `python -m pytest -q` | 63 passed |
+| `python -m pytest -q reference_regression.py` | 3 passed |
+| `python -m pytest -q historical_integration.py` | 3 passed |
+
+Independent SHA-256 calculations for both canonical and both model CSVs
+(2023 and 2024) matched all four values recorded above and in the local
+manifest. These checks used existing files and did not repeat MCMC fitting.
+
+The project owner approved public visibility of the existing Git author
+and committer identity, including the email address. Review of the release
+files and reachable Git history found no original reference CSV, generated
+datasets, posterior archives or private correspondence. Keep those materials
+out of the release. This review records local preparation only.

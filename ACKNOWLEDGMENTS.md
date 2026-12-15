@@ -23,11 +23,20 @@ Andrew Mack's contribution to the foundation of this project is gratefully ackno
 
 ## Publication Permission
 
-On December 14, 2026, Andrew Mack granted Thomas Haley permission via email to share his implementation and associated work on GitHub.
+On December 14, 2026, Andrew Mack gave Thomas Haley written permission to
+publish Haley's Python implementation and associated work on GitHub. In a
+second email that day, Mack explicitly included the Chapter 17 Stan source
+code and authorized Haley to choose an open-source license. Both emails
+remain private.
 
-The original correspondence is retained privately.
+The project uses the [MIT License](LICENSE) for the repository software,
+including the adaptation of Mack's Chapter 17 Stan model in `nfl.stan`.
+The [publication report](PUBLICATION_REPORT.md) documents the evidence
+for the two comparison models and the limits of that evidence.
 
-This permission is not interpreted as a blanket license to redistribute the original reference dataset, book contents, or separately copyrighted materials, or to grant unrestricted sublicensing rights.
+This permission does not establish blanket redistribution or sublicensing
+rights for the book, original reference dataset or other third-party materials.
+Dependencies and historical data remain subject to their respective terms.
 
 ## Historical Data
 
